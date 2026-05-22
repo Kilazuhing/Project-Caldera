@@ -1,0 +1,1533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Procedural Terrain Engine</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;500;600;700&display=swap');
+
+  :root {
+    --bg:       #0a0c0f;
+    --panel:    #10141a;
+    --border:   #1e2a38;
+    --accent:   #00d4ff;
+    --accent2:  #ff6b35;
+    --accent3:  #39ff14;
+    --text:     #c8d8e8;
+    --muted:    #4a6070;
+    --danger:   #ff3366;
+    --shadow:   0 4px 24px rgba(0,212,255,0.08);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 15px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── HEADER ── */
+  header {
+    background: linear-gradient(90deg, #0a0c0f 0%, #0d1520 50%, #0a0c0f 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+  header::after {
+    content:'';
+    position:absolute; left:0; bottom:0; right:0; height:1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  }
+  .logo {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 22px;
+    color: var(--accent);
+    letter-spacing: 2px;
+    text-shadow: 0 0 16px rgba(0,212,255,0.5);
+  }
+  .logo span { color: var(--accent2); }
+  .tagline {
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    margin-left: 8px;
+  }
+  .header-right {
+    margin-left: auto;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent3);
+    box-shadow: 0 0 8px var(--accent3);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%,100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+  .status-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* ── LAYOUT ── */
+  .app {
+    display: grid;
+    grid-template-columns: 300px 1fr 280px;
+    flex: 1;
+    min-height: 0;
+    gap: 0;
+  }
+
+  /* ── PANELS ── */
+  .panel {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    padding: 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .panel-right {
+    border-right: none;
+    border-left: 1px solid var(--border);
+  }
+
+  .section-title {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--accent);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+    margin-bottom: 4px;
+  }
+
+  /* ── FORM ELEMENTS ── */
+  label {
+    font-size: 12px;
+    color: var(--muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    display: block;
+    margin-bottom: 4px;
+  }
+
+  select, input[type=number], input[type=text] {
+    width: 100%;
+    background: #0d1520;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    font-size: 14px;
+    padding: 7px 10px;
+    border-radius: 3px;
+    outline: none;
+    transition: border-color 0.2s;
+    appearance: none;
+  }
+  select:focus, input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(0,212,255,0.1);
+  }
+  select option { background: #0d1520; }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 6px rgba(0,212,255,0.6);
+    cursor: pointer;
+  }
+  .slider-val {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    min-width: 36px;
+    text-align: right;
+  }
+
+  /* ── BUTTONS ── */
+  .btn {
+    display: block;
+    width: 100%;
+    padding: 10px 16px;
+    border: 1px solid var(--accent);
+    background: rgba(0,212,255,0.06);
+    color: var(--accent);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+  }
+  .btn:hover {
+    background: rgba(0,212,255,0.15);
+    box-shadow: 0 0 16px rgba(0,212,255,0.25);
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn.primary {
+    border-color: var(--accent2);
+    color: var(--accent2);
+    background: rgba(255,107,53,0.08);
+    font-size: 15px;
+    padding: 12px;
+  }
+  .btn.primary:hover {
+    background: rgba(255,107,53,0.2);
+    box-shadow: 0 0 20px rgba(255,107,53,0.3);
+  }
+  .btn.success {
+    border-color: var(--accent3);
+    color: var(--accent3);
+    background: rgba(57,255,20,0.06);
+  }
+  .btn.success:hover {
+    background: rgba(57,255,20,0.15);
+    box-shadow: 0 0 16px rgba(57,255,20,0.2);
+  }
+  .btn.danger {
+    border-color: var(--danger);
+    color: var(--danger);
+    background: rgba(255,51,102,0.06);
+  }
+  .btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-row .btn { flex: 1; }
+
+  /* ── MODE TOGGLE ── */
+  .mode-toggle {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .mode-btn {
+    padding: 8px;
+    text-align: center;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    color: var(--muted);
+    border: none;
+    background: transparent;
+  }
+  .mode-btn.active {
+    background: rgba(0,212,255,0.12);
+    color: var(--accent);
+  }
+
+  /* ── BRUSH CONTROLS ── */
+  .brush-preview {
+    width: 100%;
+    height: 60px;
+    background: #0a0c0f;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    overflow: hidden;
+  }
+  .brush-circle {
+    border-radius: 50%;
+    background: rgba(255,255,255,0.6);
+    border: 2px solid white;
+    transition: all 0.15s;
+  }
+
+  /* ── CANVAS AREA ── */
+  .canvas-area {
+    background: #070a0d;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 16px;
+    overflow: hidden;
+    position: relative;
+    gap: 12px;
+  }
+
+  .canvas-toolbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .canvas-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  .canvas-info {
+    margin-left: auto;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .canvas-wrapper {
+    position: relative;
+    border: 1px solid var(--border);
+    background: #050709;
+    box-shadow: 0 0 40px rgba(0,0,0,0.8);
+    flex-shrink: 0;
+  }
+  .canvas-wrapper::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border: 1px solid transparent;
+    background: linear-gradient(135deg, var(--accent), transparent 60%) border-box;
+    -webkit-mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+    mask: linear-gradient(#fff 0 0) padding-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: destination-out;
+    mask-composite: exclude;
+    pointer-events: none;
+  }
+
+  #mainCanvas {
+    display: block;
+    cursor: crosshair;
+    max-width: 100%;
+    max-height: calc(100vh - 180px);
+  }
+  #maskCanvas {
+    position: absolute;
+    top: 0; left: 0;
+    pointer-events: none;
+    opacity: 0.55;
+  }
+  #cursorCanvas {
+    position: absolute;
+    top: 0; left: 0;
+    pointer-events: none;
+  }
+
+  .canvas-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--muted);
+  }
+  .placeholder-icon {
+    font-size: 48px;
+    opacity: 0.3;
+  }
+  .placeholder-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-align: center;
+    line-height: 1.8;
+  }
+
+  /* ── VIEW TABS ── */
+  .view-tabs {
+    display: flex;
+    gap: 4px;
+  }
+  .view-tab {
+    padding: 5px 14px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    border-radius: 2px;
+    transition: all 0.15s;
+  }
+  .view-tab.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(0,212,255,0.08);
+  }
+
+  /* ── PROGRESS / STATUS ── */
+  .progress-bar {
+    width: 100%;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    overflow: hidden;
+    position: relative;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    width: 0%;
+    transition: width 0.3s;
+    border-radius: 2px;
+  }
+  .progress-fill.indeterminate {
+    width: 40%;
+    animation: slide 1.2s ease-in-out infinite;
+  }
+  @keyframes slide {
+    0% { transform: translateX(-150%); }
+    100% { transform: translateX(350%); }
+  }
+
+  .status-msg {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    min-height: 18px;
+    letter-spacing: 1px;
+  }
+  .status-msg.ok    { color: var(--accent3); }
+  .status-msg.error { color: var(--danger); }
+  .status-msg.info  { color: var(--accent); }
+
+  /* ── UNDO/REDO ── */
+  .history-controls {
+    display: flex;
+    gap: 6px;
+  }
+  .history-controls .btn {
+    font-size: 16px;
+    padding: 6px 10px;
+    letter-spacing: 0;
+  }
+
+  /* ── INFO BOXES ── */
+  .info-box {
+    background: rgba(0,212,255,0.04);
+    border: 1px solid rgba(0,212,255,0.12);
+    border-radius: 3px;
+    padding: 10px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.8;
+  }
+  .info-box .row {
+    display: flex;
+    justify-content: space-between;
+  }
+  .info-box .val { color: var(--accent); }
+
+  /* ── SCROLLBAR ── */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── UPLOAD ZONE ── */
+  .upload-zone {
+    border: 2px dashed var(--border);
+    border-radius: 4px;
+    padding: 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: rgba(0,212,255,0.02);
+  }
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(0,212,255,0.06);
+  }
+  .upload-zone input { display: none; }
+  .upload-icon { font-size: 24px; opacity: 0.5; margin-bottom: 6px; }
+  .upload-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+
+  /* ── SEPARATOR ── */
+  .sep {
+    height: 1px;
+    background: var(--border);
+    margin: 2px 0;
+  }
+
+  /* ── FOOTER ── */
+  footer {
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+    padding: 8px 24px;
+    display: flex;
+    gap: 24px;
+    align-items: center;
+  }
+  .footer-stat {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .footer-stat span { color: var(--accent); }
+
+  /* ── LOADING OVERLAY ── */
+  .overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(5,7,10,0.85);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .overlay.show { display: flex; }
+  .overlay-spinner {
+    width: 48px; height: 48px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .overlay-text {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px;
+    color: var(--accent);
+    letter-spacing: 3px;
+  }
+
+  /* ── TERRAIN SELECT SEARCH ── */
+  .terrain-search {
+    position: relative;
+  }
+  .terrain-search input {
+    padding-right: 32px;
+  }
+
+  /* ── SMALL TAG ── */
+  .tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .tag-blue { background: rgba(0,212,255,0.15); color: var(--accent); }
+  .tag-orange { background: rgba(255,107,53,0.15); color: var(--accent2); }
+
+  @media (max-width: 1100px) {
+    .app { grid-template-columns: 260px 1fr; }
+    .panel-right { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">TERRAIN<span>GEN</span></div>
+  <div class="tagline">Procedural Heightmap Engine v1.0</div>
+  <div class="header-right">
+    <div class="status-dot" id="serverStatusDot"></div>
+    <div class="status-label" id="serverStatusLabel">CONNECTING</div>
+  </div>
+</header>
+
+<!-- MAIN APP -->
+<div class="app">
+
+  <!-- ── LEFT PANEL ── -->
+  <div class="panel">
+    <!-- Mode -->
+    <div>
+      <div class="section-title">Mode</div>
+      <div class="mode-toggle">
+        <button class="mode-btn active" id="modeGenerate" onclick="setMode('generate')">⚡ Generate</button>
+        <button class="mode-btn" id="modeEdit"     onclick="setMode('edit')">✏️ Edit Region</button>
+      </div>
+    </div>
+
+    <!-- Upload (edit mode only) -->
+    <div id="uploadSection" style="display:none">
+      <div class="section-title">Source Heightmap</div>
+      <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()">
+        <input type="file" id="fileInput" accept="image/*" onchange="handleFileUpload(event)"/>
+        <div class="upload-icon">🗺️</div>
+        <div class="upload-text">DROP or CLICK to load heightmap<br/>PNG / JPEG / any grayscale</div>
+      </div>
+    </div>
+
+    <!-- Terrain Type -->
+    <div>
+      <div class="section-title">Terrain Type</div>
+      <label>Type (40 available)</label>
+      <select id="terrainType"></select>
+    </div>
+
+    <!-- Seed -->
+    <div>
+      <div class="section-title">Seed</div>
+      <label>Seed (same = reproducible)</label>
+      <div style="display:flex;gap:8px">
+        <input type="number" id="seedInput" value="42" min="0" max="999999" style="flex:1"/>
+        <button class="btn" style="width:auto;padding:7px 12px" onclick="randomSeed()" title="Random seed">🎲</button>
+      </div>
+    </div>
+
+    <!-- Parameters -->
+    <div>
+      <div class="section-title">Parameters</div>
+      <label>Strength</label>
+      <div class="slider-row">
+        <input type="range" id="strengthSlider" min="0" max="1" step="0.01" value="1.0"
+               oninput="document.getElementById('strengthVal').textContent=parseFloat(this.value).toFixed(2)"/>
+        <div class="slider-val" id="strengthVal">1.00</div>
+      </div>
+      <br/>
+      <label>Scale</label>
+      <div class="slider-row">
+        <input type="range" id="scaleSlider" min="0.1" max="5" step="0.1" value="1.0"
+               oninput="document.getElementById('scaleVal').textContent=parseFloat(this.value).toFixed(1)"/>
+        <div class="slider-val" id="scaleVal">1.0</div>
+      </div>
+    </div>
+
+    <!-- Output Size (generate mode) -->
+    <div id="sizeSection">
+      <div class="section-title">Output Size</div>
+      <label>Width × Height</label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <input type="number" id="widthInput"  value="512" min="64" max="2048" step="64" style="flex:1"/>
+        <span style="color:var(--muted)">×</span>
+        <input type="number" id="heightInput" value="512" min="64" max="2048" step="64" style="flex:1"/>
+      </div>
+    </div>
+
+    <!-- Edit Brush (edit mode only) -->
+    <div id="brushSection" style="display:none">
+      <div class="section-title">Brush</div>
+      <label>Brush Size</label>
+      <div class="slider-row">
+        <input type="range" id="brushSize" min="5" max="200" value="40"
+               oninput="updateBrushPreview()"/>
+        <div class="slider-val" id="brushSizeVal">40</div>
+      </div>
+      <br/>
+      <label>Brush Opacity</label>
+      <div class="slider-row">
+        <input type="range" id="brushOpacity" min="0.05" max="1" step="0.05" value="0.8"
+               oninput="document.getElementById('brushOpacityVal').textContent=parseFloat(this.value).toFixed(2)"/>
+        <div class="slider-val" id="brushOpacityVal">0.80</div>
+      </div>
+      <br/>
+      <label>Feather Radius</label>
+      <div class="slider-row">
+        <input type="range" id="featherRadius" min="0" max="80" value="25"
+               oninput="document.getElementById('featherVal').textContent=this.value"/>
+        <div class="slider-val" id="featherVal">25</div>
+      </div>
+      <br/>
+      <div class="brush-preview" id="brushPreview">
+        <div class="brush-circle" id="brushCircle"></div>
+      </div>
+      <br/>
+      <div class="btn-row">
+        <button class="btn" onclick="clearMask()">Clear Mask</button>
+        <button class="btn" onclick="invertMask()">Invert</button>
+      </div>
+      <br/>
+      <label><input type="checkbox" id="heightMatchCb" checked/> Height-match to original</label>
+    </div>
+
+    <div class="sep"></div>
+
+    <!-- Generate button -->
+    <button class="btn primary" id="generateBtn" onclick="handleAction()">
+      ▶ GENERATE TERRAIN
+    </button>
+
+    <!-- Progress -->
+    <div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="status-msg" id="statusMsg">Ready</div>
+    </div>
+  </div>
+
+  <!-- ── CANVAS AREA ── -->
+  <div class="canvas-area">
+    <!-- Toolbar -->
+    <div class="canvas-toolbar">
+      <div class="view-tabs">
+        <button class="view-tab active" id="tabHeightmap" onclick="switchView('heightmap')">Heightmap</button>
+        <button class="view-tab" id="tabShaded"    onclick="switchView('shaded')">3D Shaded</button>
+        <button class="view-tab" id="tabMask"      onclick="switchView('mask')" id="tabMask" style="display:none">Mask</button>
+      </div>
+      <div class="history-controls" id="historyControls">
+        <button class="btn" title="Undo (Ctrl+Z)" onclick="undo()">↩</button>
+        <button class="btn" title="Redo (Ctrl+Y)" onclick="redo()">↪</button>
+      </div>
+      <div class="canvas-info" id="canvasInfo">No terrain loaded</div>
+    </div>
+
+    <!-- Canvas -->
+    <div class="canvas-wrapper" id="canvasWrapper" style="width:512px;height:512px">
+      <canvas id="mainCanvas" width="512" height="512"></canvas>
+      <canvas id="maskCanvas" width="512" height="512"></canvas>
+      <canvas id="cursorCanvas" width="512" height="512"></canvas>
+      <div class="canvas-placeholder" id="placeholder">
+        <div class="placeholder-icon">⛰️</div>
+        <div class="placeholder-text">
+          SELECT a terrain type<br/>
+          SET parameters<br/>
+          CLICK generate
+        </div>
+      </div>
+    </div>
+
+    <!-- Download -->
+    <div style="display:flex;gap:10px;width:100%;max-width:520px">
+      <button class="btn success" id="downloadBtn" onclick="downloadHeightmap()" disabled>
+        ⬇ DOWNLOAD HEIGHTMAP
+      </button>
+      <button class="btn" id="downloadShadedBtn" onclick="downloadShaded()" disabled>
+        ⬇ SHADED
+      </button>
+    </div>
+  </div>
+
+  <!-- ── RIGHT PANEL ── -->
+  <div class="panel panel-right">
+    <!-- Terrain Info -->
+    <div>
+      <div class="section-title">Terrain Info</div>
+      <div class="info-box" id="terrainInfoBox">
+        <div class="row"><span>Type</span><span class="val" id="infoType">—</span></div>
+        <div class="row"><span>Seed</span><span class="val" id="infoSeed">—</span></div>
+        <div class="row"><span>Size</span><span class="val" id="infoSize">—</span></div>
+        <div class="row"><span>Strength</span><span class="val" id="infoStrength">—</span></div>
+        <div class="row"><span>Scale</span><span class="val" id="infoScale">—</span></div>
+        <div class="row"><span>Mode</span><span class="val" id="infoMode">—</span></div>
+      </div>
+    </div>
+
+    <!-- Histogram -->
+    <div>
+      <div class="section-title">Height Distribution</div>
+      <canvas id="histogramCanvas" width="248" height="80"
+              style="width:100%;border:1px solid var(--border);background:#070a0d;border-radius:3px"></canvas>
+    </div>
+
+    <!-- Terrain List Quick Picker -->
+    <div>
+      <div class="section-title">Quick Pick</div>
+      <div id="quickPickList" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
+    </div>
+
+    <div class="sep"></div>
+
+    <!-- Tips -->
+    <div>
+      <div class="section-title">Tips</div>
+      <div class="info-box" style="font-size:10px;line-height:2">
+        • Same seed = same terrain every time<br/>
+        • Edit mode: upload a heightmap, paint a mask, then click apply<br/>
+        • Feather blends edits seamlessly<br/>
+        • Ctrl+Z / Ctrl+Y for undo/redo<br/>
+        • Switch views: Heightmap / 3D Shaded<br/>
+        • Download is lossless 16-bit equivalent PNG
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- FOOTER -->
+<footer>
+  <div class="footer-stat">Mode: <span id="footerMode">Generate</span></div>
+  <div class="footer-stat">Terrain: <span id="footerTerrain">—</span></div>
+  <div class="footer-stat">History: <span id="footerHistory">0 / 0</span></div>
+  <div class="footer-stat" style="margin-left:auto">Backend: <span id="footerBackend">localhost:8000</span></div>
+</footer>
+
+<!-- LOADING OVERLAY -->
+<div class="overlay" id="loadingOverlay">
+  <div class="overlay-spinner"></div>
+  <div class="overlay-text" id="overlayText">GENERATING TERRAIN...</div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+const API = 'http://localhost:8000';
+let currentMode = 'generate';
+let currentView = 'heightmap';
+let currentHeightmapB64 = null;
+let currentShadedB64    = null;
+let currentDownloadToken = null;
+let originalImageB64    = null;  // for edit mode
+let terrainTypes        = [];
+
+// Undo/redo stacks — each entry: { heightmapB64, shadedB64, token }
+const undoStack = [];
+const redoStack = [];
+const MAX_HISTORY = 20;
+
+// Brush painting
+let isPainting = false;
+let maskData   = null;  // ImageData for the mask canvas
+
+// ═══════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════
+window.addEventListener('load', async () => {
+  await checkServer();
+  await loadTerrains();
+  initCanvas();
+  setupDragDrop();
+  setupKeyboard();
+  updateBrushPreview();
+});
+
+// ═══════════════════════════════════════════════════════════════
+// SERVER CHECK
+// ═══════════════════════════════════════════════════════════════
+async function checkServer() {
+  try {
+    const r = await fetch(`${API}/health`, { signal: AbortSignal.timeout(3000) });
+    if (r.ok) {
+      setServerStatus(true);
+      return;
+    }
+  } catch(e) {}
+  setServerStatus(false);
+}
+
+function setServerStatus(online) {
+  const dot   = document.getElementById('serverStatusDot');
+  const label = document.getElementById('serverStatusLabel');
+  if (online) {
+    dot.style.background = 'var(--accent3)';
+    dot.style.boxShadow  = '0 0 8px var(--accent3)';
+    label.textContent = 'ONLINE';
+    label.style.color = 'var(--accent3)';
+  } else {
+    dot.style.background = 'var(--danger)';
+    dot.style.boxShadow  = '0 0 8px var(--danger)';
+    label.textContent = 'OFFLINE';
+    label.style.color = 'var(--danger)';
+    setStatus('Backend offline — run: uvicorn main:app --reload', 'error');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOAD TERRAINS
+// ═══════════════════════════════════════════════════════════════
+async function loadTerrains() {
+  try {
+    const r = await fetch(`${API}/terrains`);
+    const data = await r.json();
+    terrainTypes = data.terrains;
+
+    const sel = document.getElementById('terrainType');
+    sel.innerHTML = terrainTypes.map(t =>
+      `<option value="${t.id}">${t.label}</option>`
+    ).join('');
+
+    // Quick pick buttons
+    const qp = document.getElementById('quickPickList');
+    qp.innerHTML = terrainTypes.map(t =>
+      `<button class="tag tag-blue" style="cursor:pointer" onclick="quickPick('${t.id}')">${t.label}</button>`
+    ).join('');
+
+    setStatus(`${data.count} terrain types loaded`, 'ok');
+  } catch(e) {
+    setStatus('Could not load terrain list', 'error');
+    // Fallback list
+    const fallback = ['mountains','volcano','crater','canyon','hills','dunes','cliffs',
+      'plateau','ridged_mountains','river_valley','basin','rocky','warped','layered_strata',
+      'terraced_fields','island','coastline','erosion_style','noise_plains','fractured',
+      'mesa','badlands','tundra','delta','glacier','swamp','desert_rocky','jungle',
+      'arctic_peaks','caldera','archipelago','fold_mountains','atoll','karst','moonscape',
+      'cave_system','volcanic_field','rift_valley','chaotic','crystal'];
+    const sel = document.getElementById('terrainType');
+    sel.innerHTML = fallback.map(t =>
+      `<option value="${t}">${t.replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase())}</option>`
+    ).join('');
+    terrainTypes = fallback.map(id => ({id, label: id}));
+  }
+}
+
+function quickPick(id) {
+  document.getElementById('terrainType').value = id;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MODE SWITCHING
+// ═══════════════════════════════════════════════════════════════
+function setMode(mode) {
+  currentMode = mode;
+  document.getElementById('modeGenerate').classList.toggle('active', mode === 'generate');
+  document.getElementById('modeEdit').classList.toggle('active',    mode === 'edit');
+  document.getElementById('uploadSection').style.display = mode === 'edit' ? '' : 'none';
+  document.getElementById('brushSection').style.display  = mode === 'edit' ? '' : 'none';
+  document.getElementById('sizeSection').style.display   = mode === 'generate' ? '' : 'none';
+  document.getElementById('tabMask').style.display       = mode === 'edit' ? '' : 'none';
+  document.getElementById('generateBtn').textContent     =
+    mode === 'generate' ? '▶ GENERATE TERRAIN' : '▶ APPLY TO REGION';
+  document.getElementById('infoMode').textContent = mode === 'generate' ? 'Generate' : 'Edit Region';
+  document.getElementById('footerMode').textContent = mode === 'generate' ? 'Generate' : 'Edit';
+
+  // Reset mask when switching
+  clearMask();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CANVAS INIT
+// ═══════════════════════════════════════════════════════════════
+function initCanvas() {
+  const mask = document.getElementById('maskCanvas');
+  const cursor = document.getElementById('cursorCanvas');
+  const main = document.getElementById('mainCanvas');
+
+  cursor.style.pointerEvents = 'auto';
+  cursor.style.cursor = 'none';
+
+  cursor.addEventListener('mousedown', startPaint);
+  cursor.addEventListener('mousemove', onMouseMove);
+  cursor.addEventListener('mouseup',   stopPaint);
+  cursor.addEventListener('mouseleave',stopPaint);
+
+  // Init mask data
+  const mctx = mask.getContext('2d');
+  maskData = mctx.createImageData(mask.width, mask.height);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RESIZE CANVAS
+// ═══════════════════════════════════════════════════════════════
+function resizeCanvases(w, h) {
+  const wrapper = document.getElementById('canvasWrapper');
+  const main    = document.getElementById('mainCanvas');
+  const mask    = document.getElementById('maskCanvas');
+  const cursor  = document.getElementById('cursorCanvas');
+
+  // Scale to fit area
+  const area = document.querySelector('.canvas-area');
+  const maxW = area.clientWidth  - 64;
+  const maxH = area.clientHeight - 160;
+  const scale = Math.min(1, maxW / w, maxH / h);
+  const dispW = Math.round(w * scale);
+  const dispH = Math.round(h * scale);
+
+  [main, mask, cursor].forEach(c => {
+    c.width  = w;
+    c.height = h;
+    c.style.width  = dispW + 'px';
+    c.style.height = dispH + 'px';
+  });
+  wrapper.style.width  = dispW + 'px';
+  wrapper.style.height = dispH + 'px';
+
+  // Reset mask
+  const mctx = mask.getContext('2d');
+  maskData = mctx.createImageData(w, h);
+  mctx.clearRect(0, 0, w, h);
+
+  document.getElementById('canvasInfo').textContent = `${w} × ${h} px`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HANDLE ACTION (generate or edit)
+// ═══════════════════════════════════════════════════════════════
+async function handleAction() {
+  if (currentMode === 'generate') {
+    await generateTerrain();
+  } else {
+    await editRegion();
+  }
+}
+
+async function generateTerrain() {
+  const type     = document.getElementById('terrainType').value;
+  const seed     = parseInt(document.getElementById('seedInput').value);
+  const strength = parseFloat(document.getElementById('strengthSlider').value);
+  const scale    = parseFloat(document.getElementById('scaleSlider').value);
+  const w        = parseInt(document.getElementById('widthInput').value);
+  const h        = parseInt(document.getElementById('heightInput').value);
+
+  showLoading('GENERATING TERRAIN...');
+  setStatus('Generating...', 'info');
+  setProgress(true);
+
+  try {
+    const resp = await fetch(`${API}/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        terrain_type: type, width: w, height: h,
+        seed, strength, scale, preview_shaded: true
+      })
+    });
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.detail || resp.statusText);
+    }
+    const data = await resp.json();
+
+    // Push to undo stack
+    pushUndo();
+
+    currentHeightmapB64   = data.heightmap_b64;
+    currentShadedB64      = data.preview_b64;
+    currentDownloadToken  = data.download_token;
+    originalImageB64      = data.heightmap_b64;  // so edit has a base
+
+    resizeCanvases(data.width, data.height);
+    displayImage(currentView === 'shaded' && currentShadedB64 ? currentShadedB64 : currentHeightmapB64);
+    updateHistogram(currentHeightmapB64);
+    hidePlaceholder();
+
+    // Update info
+    document.getElementById('infoType').textContent     = type;
+    document.getElementById('infoSeed').textContent     = seed;
+    document.getElementById('infoSize').textContent     = `${data.width}×${data.height}`;
+    document.getElementById('infoStrength').textContent = strength.toFixed(2);
+    document.getElementById('infoScale').textContent    = scale.toFixed(1);
+    document.getElementById('footerTerrain').textContent = type;
+
+    document.getElementById('downloadBtn').disabled       = false;
+    document.getElementById('downloadShadedBtn').disabled = !currentShadedB64;
+
+    setProgress(false, 100);
+    setStatus(`✓ ${type.replace(/_/g,' ')} generated (seed ${seed})`, 'ok');
+  } catch(e) {
+    setProgress(false, 0);
+    setStatus('Error: ' + e.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+async function editRegion() {
+  if (!originalImageB64) {
+    setStatus('Upload a heightmap first (or generate one)', 'error');
+    return;
+  }
+  const type          = document.getElementById('terrainType').value;
+  const seed          = parseInt(document.getElementById('seedInput').value);
+  const strength      = parseFloat(document.getElementById('strengthSlider').value);
+  const scale         = parseFloat(document.getElementById('scaleSlider').value);
+  const feather       = parseFloat(document.getElementById('featherRadius').value);
+  const heightMatch   = document.getElementById('heightMatchCb').checked;
+
+  // Get mask as base64
+  const maskB64 = getMaskBase64();
+  if (!hasMaskContent()) {
+    setStatus('Paint a region on the canvas first', 'error');
+    return;
+  }
+
+  showLoading('APPLYING TERRAIN TO REGION...');
+  setStatus('Applying edit...', 'info');
+  setProgress(true);
+
+  try {
+    const resp = await fetch(`${API}/edit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        original_image: originalImageB64,
+        mask_image: maskB64,
+        terrain_type: type, seed, strength, scale,
+        feather_radius: feather,
+        height_match: heightMatch,
+        preview_shaded: true,
+      })
+    });
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.detail || resp.statusText);
+    }
+    const data = await resp.json();
+
+    pushUndo();
+    currentHeightmapB64  = data.result_b64;
+    currentShadedB64     = data.preview_b64;
+    currentDownloadToken = data.download_token;
+    originalImageB64     = data.result_b64;
+
+    displayImage(currentView === 'shaded' && currentShadedB64 ? currentShadedB64 : currentHeightmapB64);
+    updateHistogram(currentHeightmapB64);
+    clearMask();
+
+    document.getElementById('downloadBtn').disabled       = false;
+    document.getElementById('downloadShadedBtn').disabled = !currentShadedB64;
+
+    setProgress(false, 100);
+    setStatus(`✓ Region edited with ${type} (seed ${seed})`, 'ok');
+  } catch(e) {
+    setProgress(false, 0);
+    setStatus('Error: ' + e.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// VIEW SWITCHING
+// ═══════════════════════════════════════════════════════════════
+function switchView(view) {
+  currentView = view;
+  ['heightmap','shaded','mask'].forEach(v => {
+    document.getElementById('tab' + v.charAt(0).toUpperCase() + v.slice(1))
+      ?.classList.toggle('active', v === view);
+  });
+
+  if (view === 'mask') {
+    const mask = document.getElementById('maskCanvas');
+    const main = document.getElementById('mainCanvas');
+    const ctx  = main.getContext('2d');
+    ctx.clearRect(0, 0, main.width, main.height);
+    ctx.fillStyle = '#111';
+    ctx.fillRect(0, 0, main.width, main.height);
+    ctx.putImageData(maskData, 0, 0);
+  } else if (view === 'shaded' && currentShadedB64) {
+    displayImage(currentShadedB64);
+  } else if (currentHeightmapB64) {
+    displayImage(currentHeightmapB64);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DISPLAY IMAGE ON CANVAS
+// ═══════════════════════════════════════════════════════════════
+function displayImage(b64) {
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.getElementById('mainCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  };
+  img.src = b64;
+}
+
+function hidePlaceholder() {
+  document.getElementById('placeholder').style.display = 'none';
+}
+
+// ═══════════════════════════════════════════════════════════════
+// FILE UPLOAD
+// ═══════════════════════════════════════════════════════════════
+function handleFileUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  loadImageFile(file);
+}
+
+function loadImageFile(file) {
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const b64 = e.target.result;
+    // Load to canvas to get dimensions
+    const img = new Image();
+    img.onload = () => {
+      originalImageB64 = b64;
+      currentHeightmapB64 = b64;
+      currentShadedB64 = null;
+
+      resizeCanvases(img.width, img.height);
+      displayImage(b64);
+      updateHistogram(b64);
+      hidePlaceholder();
+
+      document.getElementById('widthInput').value  = img.width;
+      document.getElementById('heightInput').value = img.height;
+      document.getElementById('infoSize').textContent = `${img.width}×${img.height}`;
+      document.getElementById('infoType').textContent = 'Uploaded';
+      document.getElementById('footerTerrain').textContent = file.name;
+      document.getElementById('downloadBtn').disabled = false;
+
+      setStatus(`Loaded: ${file.name} (${img.width}×${img.height})`, 'ok');
+    };
+    img.src = b64;
+  };
+  reader.readAsDataURL(file);
+}
+
+function setupDragDrop() {
+  const zone = document.getElementById('uploadZone');
+  zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop', e => {
+    e.preventDefault();
+    zone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file) loadImageFile(file);
+  });
+
+  // Also allow dropping on canvas
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => {
+    e.preventDefault();
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) {
+      if (currentMode === 'generate') setMode('edit');
+      loadImageFile(file);
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// BRUSH / MASK PAINTING
+// ═══════════════════════════════════════════════════════════════
+function onMouseMove(e) {
+  const canvas = document.getElementById('cursorCanvas');
+  const rect   = canvas.getBoundingClientRect();
+  const scaleX = canvas.width  / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const cx = (e.clientX - rect.left) * scaleX;
+  const cy = (e.clientY - rect.top)  * scaleY;
+
+  // Draw cursor
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const size = parseInt(document.getElementById('brushSize').value);
+  ctx.beginPath();
+  ctx.arc(cx, cy, size, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(0,212,255,0.8)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,212,255,0.8)';
+  ctx.fill();
+
+  if (isPainting && currentMode === 'edit') {
+    paintMask(cx, cy);
+  }
+}
+
+function startPaint(e) {
+  if (currentMode !== 'edit') return;
+  isPainting = true;
+  const canvas = document.getElementById('cursorCanvas');
+  const rect   = canvas.getBoundingClientRect();
+  const scaleX = canvas.width  / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const cx = (e.clientX - rect.left) * scaleX;
+  const cy = (e.clientY - rect.top)  * scaleY;
+  paintMask(cx, cy);
+}
+
+function stopPaint() { isPainting = false; }
+
+function paintMask(cx, cy) {
+  const mask    = document.getElementById('maskCanvas');
+  const mctx   = mask.getContext('2d');
+  const size    = parseInt(document.getElementById('brushSize').value);
+  const opacity = parseFloat(document.getElementById('brushOpacity').value);
+
+  mctx.globalCompositeOperation = 'source-over';
+  const grad = mctx.createRadialGradient(cx, cy, 0, cx, cy, size);
+  grad.addColorStop(0, `rgba(255,255,255,${opacity})`);
+  grad.addColorStop(0.7, `rgba(255,255,255,${opacity * 0.5})`);
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  mctx.fillStyle = grad;
+  mctx.beginPath();
+  mctx.arc(cx, cy, size, 0, Math.PI * 2);
+  mctx.fill();
+
+  maskData = mctx.getImageData(0, 0, mask.width, mask.height);
+}
+
+function clearMask() {
+  const mask = document.getElementById('maskCanvas');
+  const mctx = mask.getContext('2d');
+  mctx.clearRect(0, 0, mask.width, mask.height);
+  if (maskData) maskData = mctx.createImageData(mask.width, mask.height);
+}
+
+function invertMask() {
+  const mask = document.getElementById('maskCanvas');
+  const mctx = mask.getContext('2d');
+  const imageData = mctx.getImageData(0, 0, mask.width, mask.height);
+  const d = imageData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i+3] = 255 - d[i+3];
+  }
+  mctx.putImageData(imageData, 0, 0);
+  maskData = imageData;
+}
+
+function getMaskBase64() {
+  const mask = document.getElementById('maskCanvas');
+  // Convert to grayscale PNG (white where alpha > 0)
+  const tmpCanvas = document.createElement('canvas');
+  tmpCanvas.width  = mask.width;
+  tmpCanvas.height = mask.height;
+  const tctx = tmpCanvas.getContext('2d');
+  tctx.fillStyle = 'black';
+  tctx.fillRect(0, 0, tmpCanvas.width, tmpCanvas.height);
+  // Render mask using alpha as white intensity
+  const id  = mask.getContext('2d').getImageData(0, 0, mask.width, mask.height);
+  const out = tctx.getImageData(0, 0, tmpCanvas.width, tmpCanvas.height);
+  for (let i = 0; i < id.data.length; i += 4) {
+    const a = id.data[i + 3];
+    out.data[i]   = a;
+    out.data[i+1] = a;
+    out.data[i+2] = a;
+    out.data[i+3] = 255;
+  }
+  tctx.putImageData(out, 0, 0);
+  return tmpCanvas.toDataURL('image/png');
+}
+
+function hasMaskContent() {
+  if (!maskData) return false;
+  const d = maskData.data;
+  for (let i = 3; i < d.length; i += 4) {
+    if (d[i] > 10) return true;
+  }
+  return false;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// BRUSH PREVIEW
+// ═══════════════════════════════════════════════════════════════
+function updateBrushPreview() {
+  const size = parseInt(document.getElementById('brushSize').value);
+  document.getElementById('brushSizeVal').textContent = size;
+  const circle = document.getElementById('brushCircle');
+  const px = Math.min(size * 0.8, 50);
+  circle.style.width  = px + 'px';
+  circle.style.height = px + 'px';
+  circle.style.opacity = document.getElementById('brushOpacity').value;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// HISTOGRAM
+// ═══════════════════════════════════════════════════════════════
+function updateHistogram(b64) {
+  const img = new Image();
+  img.onload = () => {
+    const tmp = document.createElement('canvas');
+    tmp.width  = img.width;
+    tmp.height = img.height;
+    const tctx = tmp.getContext('2d');
+    tctx.drawImage(img, 0, 0);
+    const id = tctx.getImageData(0, 0, tmp.width, tmp.height);
+    const buckets = new Array(64).fill(0);
+    const d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.floor(d[i] / 4);
+      buckets[Math.min(v, 63)]++;
+    }
+    const max = Math.max(...buckets) || 1;
+
+    const hc   = document.getElementById('histogramCanvas');
+    const hctx = hc.getContext('2d');
+    const W = hc.width, H = hc.height;
+    hctx.clearRect(0, 0, W, H);
+    hctx.fillStyle = '#070a0d';
+    hctx.fillRect(0, 0, W, H);
+
+    const barW = W / 64;
+    for (let i = 0; i < 64; i++) {
+      const t = i / 63;
+      const r = Math.round(t * 255);
+      const g = Math.round(80 + t * 120);
+      const b = Math.round(255 - t * 200);
+      const barH = (buckets[i] / max) * (H - 4);
+      hctx.fillStyle = `rgba(${r},${g},${b},0.85)`;
+      hctx.fillRect(i * barW, H - barH, barW - 0.5, barH);
+    }
+
+    // Grid lines
+    hctx.strokeStyle = 'rgba(255,255,255,0.06)';
+    hctx.lineWidth = 1;
+    for (let y of [0.25, 0.5, 0.75]) {
+      hctx.beginPath();
+      hctx.moveTo(0, H * (1 - y));
+      hctx.lineTo(W, H * (1 - y));
+      hctx.stroke();
+    }
+  };
+  img.src = b64;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UNDO / REDO
+// ═══════════════════════════════════════════════════════════════
+function pushUndo() {
+  if (!currentHeightmapB64) return;
+  undoStack.push({
+    heightmapB64: currentHeightmapB64,
+    shadedB64:    currentShadedB64,
+    token:        currentDownloadToken,
+  });
+  if (undoStack.length > MAX_HISTORY) undoStack.shift();
+  redoStack.length = 0;
+  updateHistoryFooter();
+}
+
+function undo() {
+  if (!undoStack.length) return;
+  redoStack.push({
+    heightmapB64: currentHeightmapB64,
+    shadedB64:    currentShadedB64,
+    token:        currentDownloadToken,
+  });
+  const prev = undoStack.pop();
+  applyHistoryEntry(prev);
+  updateHistoryFooter();
+}
+
+function redo() {
+  if (!redoStack.length) return;
+  undoStack.push({
+    heightmapB64: currentHeightmapB64,
+    shadedB64:    currentShadedB64,
+    token:        currentDownloadToken,
+  });
+  const next = redoStack.pop();
+  applyHistoryEntry(next);
+  updateHistoryFooter();
+}
+
+function applyHistoryEntry(entry) {
+  currentHeightmapB64  = entry.heightmapB64;
+  currentShadedB64     = entry.shadedB64;
+  currentDownloadToken = entry.token;
+  originalImageB64     = entry.heightmapB64;
+  displayImage(currentView === 'shaded' && currentShadedB64 ? currentShadedB64 : currentHeightmapB64);
+  updateHistogram(currentHeightmapB64);
+  setStatus('History restored', 'info');
+}
+
+function updateHistoryFooter() {
+  document.getElementById('footerHistory').textContent =
+    `${undoStack.length} / ${undoStack.length + redoStack.length}`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// KEYBOARD SHORTCUTS
+// ═══════════════════════════════════════════════════════════════
+function setupKeyboard() {
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey) {
+      if (e.key === 'z') { e.preventDefault(); undo(); }
+      if (e.key === 'y') { e.preventDefault(); redo(); }
+      if (e.key === 'Enter') { e.preventDefault(); handleAction(); }
+    }
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DOWNLOAD
+// ═══════════════════════════════════════════════════════════════
+async function downloadHeightmap() {
+  if (currentDownloadToken) {
+    const a = document.createElement('a');
+    a.href = `${API}/download/${currentDownloadToken}`;
+    a.download = 'heightmap.png';
+    a.click();
+  } else if (currentHeightmapB64) {
+    const a = document.createElement('a');
+    a.href = currentHeightmapB64;
+    a.download = 'heightmap.png';
+    a.click();
+  }
+}
+
+function downloadShaded() {
+  if (!currentShadedB64) return;
+  const a = document.createElement('a');
+  a.href = currentShadedB64;
+  a.download = 'heightmap_shaded.png';
+  a.click();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SEED
+// ═══════════════════════════════════════════════════════════════
+function randomSeed() {
+  document.getElementById('seedInput').value = Math.floor(Math.random() * 999999);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════════════════════════════════
+function setStatus(msg, type = '') {
+  const el = document.getElementById('statusMsg');
+  el.textContent = msg;
+  el.className = 'status-msg' + (type ? ' ' + type : '');
+}
+
+function setProgress(indeterminate, pct = 0) {
+  const fill = document.getElementById('progressFill');
+  if (indeterminate) {
+    fill.className = 'progress-fill indeterminate';
+    fill.style.width = '';
+  } else {
+    fill.className = 'progress-fill';
+    fill.style.width = pct + '%';
+  }
+}
+
+function showLoading(msg) {
+  document.getElementById('overlayText').textContent = msg;
+  document.getElementById('loadingOverlay').classList.add('show');
+}
+
+function hideLoading() {
+  document.getElementById('loadingOverlay').classList.remove('show');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Terrain Engine — Explore + Edit</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#1a1a1a;color:#eee;font-family:'Courier New',monospace;overflow:hidden}
+#canvas{display:block;width:100%;height:100vh;position:absolute;top:0;left:0}
+#image-panel{position:absolute;top:0;left:0;width:50%;height:100vh;background:#111;display:none;flex-direction:column;align-items:center;justify-content:center;z-index:5;border-right:2px solid #444}
+#image-panel img{max-width:95%;max-height:90vh;object-fit:contain;image-rendering:pixelated}
+#image-panel .label{position:absolute;top:10px;left:50%;transform:translateX(-50%);font-size:11px;color:#888;text-transform:uppercase;letter-spacing:1px}
+#ui{position:absolute;top:10px;left:10px;width:260px;background:#333;padding:15px;border-radius:4px;border:1px solid #111;z-index:100;box-shadow:5px 5px 15px rgba(0,0,0,.5)}
+.control-label{font-size:10px;color:#888;text-transform:uppercase;margin-bottom:3px;display:block}
+.input-row{margin-bottom:12px}
+input[type="range"]{width:100%;height:2px;background:#555;accent-color:#3498db}
+select{background:#444;color:white;border:1px solid #222;width:100%;padding:4px;border-radius:2px}
+.btn{background:#555;color:white;border:none;padding:8px;width:100%;cursor:pointer;border-bottom:2px solid #222;margin:2px 0}
+.btn:hover{background:#666}
+.btn-active{background:#3498db;border-bottom-color:#2176ae}
+#viewport-info{position:absolute;top:10px;right:10px;text-align:right;font-size:11px;color:#777;pointer-events:none;z-index:1}
+#progress-bar{position:absolute;bottom:0;left:0;width:100%;height:3px;background:#444;z-index:200;display:none}
+#progress-bar-fill{height:100%;width:0%;background:#3498db;transition:width .3s}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="image-panel" style="position:relative">
+    <div class="label">Heightmap (2D)</div>
+    <canvas id="heightmap-canvas" style="position:absolute;top:30px;left:5%;width:90%;height:calc(100% - 40px);z-index:5;image-rendering:pixelated"></canvas>
+    <canvas id="selection-canvas" style="position:absolute;top:30px;left:5%;width:90%;height:calc(100% - 40px);z-index:6;cursor:crosshair;display:none"></canvas>
+</div>
+<div id="ui">
+    <div class="input-row" style="display:flex;gap:4px">
+        <button class="btn btn-active" id="mode-explore" style="flex:1">Explore</button>
+        <button class="btn" id="mode-edit" style="flex:1">Edit</button>
+    </div>
+
+    <!-- EXPLORE PANEL -->
+    <div id="explore-panel">
+        <div class="input-row"><strong>EXPLORE MODE</strong></div>
+        <div class="input-row">
+            <span class="control-label">Terrain Preset</span>
+            <select id="preset-select">
+                <option value="mountains">Mountains</option>
+                <option value="plains">Plains</option>
+                <option value="desert">Desert</option>
+                <option value="canyons">Canyons</option>
+                <option value="volcano">Volcano</option>
+                <option value="islands">Islands</option>
+                <option value="archipelago">Archipelago</option>
+                <option value="snow_world">Snow World</option>
+                <option value="badlands">Badlands</option>
+                <option value="swamp">Swamp</option>
+                <option value="fjords">Fjords</option>
+                <option value="jungle">Jungle</option>
+                <option value="alien">Alien</option>
+                <option value="mesa">Mesa</option>
+                <option value="craters">Craters</option>
+                <option value="lava_world">Lava World</option>
+                <option value="ice_spikes">Ice Spikes</option>
+                <option value="rolling_hills">Rolling Hills</option>
+                <option value="highlands">Highlands</option>
+                <option value="fantasy">Fantasy</option>
+                <option value="coral">Coral Reef</option>
+                <option value="deadlands">Deadlands</option>
+                <option value="river_valleys">River Valleys</option>
+            </select>
+        </div>
+        <div class="input-row">
+            <span class="control-label">Seed</span>
+            <input type="number" id="seed" value="42" style="width:80px;background:#444;border:1px solid #222;color:white;padding:4px">
+        </div>
+        <button class="btn" id="explore-gen">Generate Chunks</button>
+        <div style="font-size:10px;color:#888;margin-top:6px">WASD + Space/Shift to fly</div>
+    </div>
+
+    <!-- EDIT PANEL (hidden by default) -->
+    <div id="edit-panel" style="display:none">
+        <div class="input-row"><strong>EDIT MODE — Pure Client-Side</strong></div>
+        <div class="input-row">
+            <span class="control-label">Height (Displacement)</span>
+            <input type="range" id="height-slider" min="0" max="100" value="25">
+        </div>
+        <div class="input-row">
+            <span class="control-label">Material Shading</span>
+            <select id="mat-type">
+                <option value="clay">Studio Clay (Depth Focus)</option>
+                <option value="topo">Topographic (Green/Brown)</option>
+                <option value="wire">Viewport Wireframe</option>
+            </select>
+        </div>
+        <button class="btn" onclick="document.getElementById('file-input').click()">IMPORT HEIGHTMAP</button>
+        <input type="file" id="file-input" style="display:none" accept="image/*">
+        <div class="input-row" style="margin-top:8px">
+            <span class="control-label">Selection Preset</span>
+            <select id="sel-preset">
+                <option value="mountains">Mountains</option>
+                <option value="canyons">Canyons</option>
+                <option value="desert">Desert</option>
+                <option value="volcano">Volcano</option>
+                <option value="badlands">Badlands</option>
+                <option value="craters">Craters</option>
+                <option value="alien">Alien</option>
+            </select>
+        </div>
+        <div class="input-row">
+            <span class="control-label">Generation Seed</span>
+            <input type="number" id="gen-seed" value="42" style="width:80px;background:#444;border:1px solid #222;color:white;padding:4px">
+        </div>
+        <button class="btn" id="gen-selection-btn">GENERATE IN SELECTION</button>
+        <div style="font-size:10px;color:#888;margin-top:6px">Draw a rectangle on the image to select area, then click generate</div>
+        <div style="font-size:10px;color:#888">No blending — replaces original in selected area</div>
+    </div>
+</div>
+<div id="viewport-info">Terrain Engine v3 — Explore or Import a Heightmap</div>
+<div id="progress-bar"><div id="progress-bar-fill"></div></div>
+
+<script type="importmap">
+{
+    "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ─── SETUP ────────────────────────────────────────────────────────────
+const canvas = document.getElementById('canvas');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1a1a);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 6000);
+camera.position.set(120, 100, 120);
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+// Lights
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 0.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(100, 150, 50);
+sun.castShadow = true;
+sun.shadow.mapSize.width = 2048;
+sun.shadow.mapSize.height = 2048;
+sun.shadow.camera.left = -300;
+sun.shadow.camera.right = 300;
+sun.shadow.camera.top = 300;
+sun.shadow.camera.bottom = -300;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x4488ff, 0.3);
+fill.position.set(-100, 50, -100);
+scene.add(fill);
+
+const grid = new THREE.GridHelper(200, 40, 0x333333, 0x222222);
+grid.visible = false;
+scene.add(grid);
+
+// OrbitControls for Edit mode
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.enabled = false;
+
+// ─── STATE ────────────────────────────────────────────────────────────
+let mode = 'explore'; // 'explore' | 'edit'
+let editorMesh = null;
+let editorMaterial = null;
+let defaultTerrain = null;
+
+// ─── DEFAULT TERRAIN ──────────────────────────────────────────────────
+function makeDefaultTerrain() {
+    const g = new THREE.PlaneGeometry(150, 150, 256, 256);
+    const m = new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.8, metalness: 0.2 });
+    const mesh = new THREE.Mesh(g, m);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+}
+
+// ─── FILE UPLOAD (delegated — survives editPanel.innerHTML replace) ────
+function handleFileUpload(e) {
+    if (e.target.id !== 'file-input') return;
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+            sourceWidth = img.width;
+            sourceHeight = img.height;
+            sourceImageData = new Float32Array(sourceWidth * sourceHeight);
+
+            const hmCanvas = document.getElementById('heightmap-canvas');
+            hmCanvas.width = sourceWidth;
+            hmCanvas.height = sourceHeight;
+            const hmCtx = hmCanvas.getContext('2d');
+            hmCtx.drawImage(img, 0, 0);
+            const srcPix = hmCtx.getImageData(0, 0, sourceWidth, sourceHeight).data;
+            for (let i = 0; i < sourceWidth * sourceHeight; i++) {
+                sourceImageData[i] = srcPix[i * 4] / 255.0;
+            }
+            initSelectionCanvas(sourceWidth, sourceHeight);
+
+            if (defaultTerrain) { scene.remove(defaultTerrain); defaultTerrain.geometry.dispose(); defaultTerrain.material.dispose(); defaultTerrain = null; }
+            if (editorMesh) { scene.remove(editorMesh); editorMesh.geometry.dispose(); editorMesh.material.dispose(); editorMesh = null; }
+
+            const floatData = new Float32Array(sourceWidth * sourceHeight);
+            for (let i = 0; i < sourceImageData.length; i++) floatData[i] = sourceImageData[i];
+            const dispTex = new THREE.DataTexture(floatData, sourceWidth, sourceHeight, THREE.RedFormat, THREE.FloatType);
+            dispTex.wrapS = THREE.ClampToEdgeWrapping;
+            dispTex.wrapT = THREE.ClampToEdgeWrapping;
+            dispTex.minFilter = THREE.LinearFilter;
+            dispTex.magFilter = THREE.LinearFilter;
+            dispTex.needsUpdate = true;
+
+            const aspect = img.width / img.height;
+            const viewW = window.innerWidth * 0.45;
+            const viewH = window.innerHeight;
+            const planeW = Math.min(viewW, viewH) * 0.8;
+            const planeH = planeW / aspect;
+            const geom = new THREE.PlaneGeometry(planeW, planeH, 256, 256);
+            editorMaterial = new THREE.MeshStandardMaterial({
+                color: 0x888888,
+                roughness: 0.8,
+                metalness: 0.2,
+                displacementMap: dispTex,
+                displacementScale: document.getElementById('height-slider').value,
+            });
+
+            editorMesh = new THREE.Mesh(geom, editorMaterial);
+            editorMesh.rotation.x = -Math.PI / 2;
+            editorMesh.castShadow = true;
+            editorMesh.receiveShadow = true;
+            scene.add(editorMesh);
+
+            document.getElementById('viewport-info').textContent =
+                `${img.width}×${img.height} — Height (${document.getElementById('height-slider').value})`;
+
+            const dist = Math.max(planeW, planeH) * 0.8;
+            camera.position.set(dist * 0.7, dist * 0.5, dist * 0.7);
+            controls.target.set(0, 0, 0);
+            controls.update();
+
+            // Reset stamp state
+            stampState.previewActive = false;
+            stampState.previewB64 = null;
+            document.getElementById('merge-dl-btn').disabled = true;
+            document.getElementById('step3-status').textContent = 'Imported. Draw a selection and generate preview.';
+
+            // Send heightmap to backend so preview/confirm can use it
+            const hmCanvas2 = document.getElementById('heightmap-canvas');
+            const hmB64 = hmCanvas2.toDataURL('image/png').split(',')[1];
+            fetch('http://localhost:8000/editor/load', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ heightmap_b64: hmB64 }),
+            }).then(r => {
+                if (!r.ok) console.warn('Backend load failed:', r.status);
+                else console.log('Backend heightmap loaded');
+            }).catch(err => console.warn('Backend load error:', err));
+        };
+        img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+// ─── SELECTION SYSTEM ─────────────────────────────────────────────────
+let selectionStart = null, selectionEnd = null, isSelecting = false;
+let sourceImageData = null; // Float32Array of the current heightmap
+let sourceWidth = 0, sourceHeight = 0;
+let currentTextureDataURL = null;
+
+const selCanvas = document.getElementById('selection-canvas');
+const selCtx = selCanvas.getContext('2d');
+
+function initSelectionCanvas(w, h) {
+    selCanvas.style.display = 'block';
+    selCanvas.width = w;
+    selCanvas.height = h;
+    selCtx.clearRect(0, 0, w, h);
+}
+
+selCanvas.addEventListener('mousedown', (e) => {
+    const rect = selCanvas.getBoundingClientRect();
+    const sx = (e.clientX - rect.left) / rect.width;
+    const sy = (e.clientY - rect.top) / rect.height;
+    selectionStart = { x: Math.round(sx * selCanvas.width), y: Math.round(sy * selCanvas.height) };
+    selectionEnd = null;
+    isSelecting = true;
+});
+
+selCanvas.addEventListener('mousemove', (e) => {
+    if (!isSelecting) return;
+    const rect = selCanvas.getBoundingClientRect();
+    const ex = (e.clientX - rect.left) / rect.width;
+    const ey = (e.clientY - rect.top) / rect.height;
+    selectionEnd = { x: Math.round(ex * selCanvas.width), y: Math.round(ey * selCanvas.height) };
+    drawSelectionRect();
+});
+
+selCanvas.addEventListener('mouseup', () => {
+    isSelecting = false;
+});
+
+selCanvas.addEventListener('mouseleave', () => {
+    if (isSelecting) { isSelecting = false; }
+});
+
+function drawSelectionRect() {
+    if (!selectionStart || !selectionEnd) return;
+    selCtx.clearRect(0, 0, selCanvas.width, selCanvas.height);
+    const x = Math.min(selectionStart.x, selectionEnd.x);
+    const y = Math.min(selectionStart.y, selectionEnd.y);
+    const w = Math.abs(selectionEnd.x - selectionStart.x);
+    const h = Math.abs(selectionEnd.y - selectionStart.y);
+    selCtx.strokeStyle = '#ff4444';
+    selCtx.lineWidth = 2;
+    selCtx.strokeRect(x, y, w, h);
+    selCtx.fillStyle = 'rgba(255,68,68,0.15)';
+    selCtx.fillRect(x, y, w, h);
+}
+
+// ─── STAMP-PREVIEW STATE ──────────────────────────────────────────────
+let stampState = { previewActive: false, previewB64: null, previewSeed: 42 };
+
+// ─── PROGRESS BAR ─────────────────────────────────────────────────────
+const progressBar = document.getElementById('progress-bar');
+const progressFill = document.getElementById('progress-bar-fill');
+function setProgress(pct) { progressBar.style.display = 'block'; progressFill.style.width = pct + '%'; }
+
+// ─── NEW 3-STEP EDIT PANEL ────────────────────────────────────────────
+const editPanel = document.getElementById('edit-panel');
+editPanel.innerHTML = `
+    <div class="input-row"><strong>EDIT — 3-Step Stamp</strong></div>
+    <hr style="border-color:#444;margin:4px 0">
+
+    <div class="input-row"><span class="control-label">1. Import</span></div>
+    <button class="btn" onclick="document.getElementById('file-input').click()">IMPORT HEIGHTMAP</button>
+    <input type="file" id="file-input" style="display:none" accept="image/*">
+
+    <hr style="border-color:#444;margin:4px 0">
+
+    <div class="input-row"><span class="control-label">2. Generate Preview</span></div>
+    <select id="sel-preset" style="margin-bottom:4px">
+        <option value="mountains">Mountains</option>
+        <option value="canyons">Canyons</option> <option value="desert">Desert</option>
+        <option value="volcano">Volcano</option> <option value="badlands">Badlands</option>
+        <option value="craters">Craters</option> <option value="alien">Alien</option>
+        <option value="glacier">Glacier</option> <option value="moon">Moon</option>
+        <option value="cyber">Cyber</option> <option value="warped">Warped</option>
+        <option value="strata">Strata</option> <option value="fractured">Fractured</option>
+    </select>
+    <div style="display:flex;gap:4px;margin:2px 0">
+        <label style="font-size:10px;color:#aaa;flex:1">Seed <input type="number" id="gen-seed" value="42" style="width:60px;background:#444;border:1px solid #222;color:white;padding:2px"></label>
+    </div>
+    <button class="btn" id="preview-gen-btn" style="background:linear-gradient(135deg,#ff8800,#cc6600)">Generate Preview</button>
+
+    <hr style="border-color:#444;margin:4px 0">
+    <div class="input-row"><span class="control-label">3. Apply &amp; Download</span></div>
+    <div style="font-size:10px;color:#888" id="step3-status">Generate a preview first.</div>
+    <button class="btn" id="merge-dl-btn" style="background:linear-gradient(135deg,#00cc66,#009944)" disabled>Apply &amp; Download PNG</button>
+
+    <hr style="border-color:#444;margin:4px 0">
+    <div style="display:flex;gap:4px;margin:2px 0">
+        <button class="btn" id="undo-btn" style="flex:1">&larr; Undo</button>
+        <button class="btn" id="redo-btn" style="flex:1">&rarr; Redo</button>
+    </div>
+    <div class="input-row">
+        <label style="font-size:10px;color:#aaa">Height <input type="range" id="height-slider" min="0" max="100" value="25"></label>
+        <select id="mat-type" style="margin-top:2px">
+            <option value="clay">Studio Clay</option>
+            <option value="topo">Topographic</option>
+            <option value="wire">Wireframe</option>
+        </select>
+    </div>
+`;
+
+editPanel.addEventListener('change', handleFileUpload);
+
+// ─── PREVIEW MODAL ──────────────────────────────────────────────────────
+const modalDiv = document.createElement('div');
+modalDiv.id = 'preview-modal';
+modalDiv.style.cssText = 'display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:2000;align-items:center;justify-content:center;flex-direction:column';
+modalDiv.innerHTML = `
+    <div style="background:#222;padding:20px;border-radius:8px;border:1px solid #444;max-width:90vw;max-height:90vh;text-align:center">
+        <h3 style="margin:0 0 10px;color:#ff8800">Step 1: Preview Generated Patch</h3>
+        <canvas id="modal-patch-canvas" style="max-width:80vw;max-height:55vh;background:#111;image-rendering:pixelated;border:1px solid #333"></canvas>
+        <div style="margin-top:10px;display:flex;gap:8px;justify-content:center">
+            <button id="modal-regen" class="btn" style="background:linear-gradient(135deg,#888,#666);flex:1">↻ Regenerate</button>
+            <button id="modal-confirm" class="btn" style="background:linear-gradient(135deg,#00cc66,#009944);flex:1">✓ Use This</button>
+            <button id="modal-cancel" class="btn" style="background:linear-gradient(135deg,#cc4444,#882222);flex:1">✕ Cancel</button>
+        </div>
+        <div style="margin-top:6px;font-size:11px;color:#888" id="modal-status">Generating...</div>
+    </div>
+`;
+document.body.appendChild(modalDiv);
+
+// ─── SLIDER RE-BINDS ──────────────────────────────────────────────────
+document.getElementById('height-slider').addEventListener('input', (e) => {
+    if (editorMaterial) { editorMaterial.displacementScale = parseFloat(e.target.value); editorMaterial.needsUpdate = true; }
+});
+
+// ─── MATERIAL SHADING ─────────────────────────────────────────────────
+document.getElementById('mat-type').addEventListener('change', (e) => {
+    const mat = editorMaterial || (defaultTerrain && defaultTerrain.material);
+    if (!mat) return;
+    switch (e.target.value) {
+        case 'wire': mat.wireframe = true; mat.color.set(0x00ff00); break;
+        case 'topo': mat.wireframe = false; mat.color.set(0x4a5d23); break;
+        default: mat.wireframe = false; mat.color.set(0x888888); break;
+    }
+});
+
+// ─── HELPERS ──────────────────────────────────────────────────────────
+async function sendSelectionMask(x, y, selW, selH) {
+    const mc = document.createElement('canvas');
+    mc.width = sourceWidth; mc.height = sourceHeight;
+    const mctx = mc.getContext('2d');
+    mctx.fillStyle = 'black'; mctx.fillRect(0, 0, sourceWidth, sourceHeight);
+    mctx.fillStyle = 'white'; mctx.fillRect(x, y, selW, selH);
+    const maskB64 = mc.toDataURL('image/png').split(',')[1];
+    const resp = await fetch('http://localhost:8000/editor/select', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mask_b64: maskB64 }),
+    });
+    if (!resp.ok) throw new Error('Mask send failed');
+    stampState.hasSentMask = true;
+}
+
+function showModalCanvas(b64, sx, sy, sw, sh) {
+    const canvas = document.getElementById('modal-patch-canvas');
+    if (!canvas) return;
+    canvas.width = sw; canvas.height = sh;
+    const ctx = canvas.getContext('2d');
+    const img = new Image();
+    img.onload = () => ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    img.src = 'data:image/png;base64,' + b64;
+}
+
+function hideModal() {
+    document.getElementById('preview-modal').style.display = 'none';
+}
+
+function showModal() {
+    document.getElementById('preview-modal').style.display = 'flex';
+}
+
+// ─── STEP 1: GENERATE PREVIEW → SHOW MODAL ────────────────────────────
+document.getElementById('preview-gen-btn').addEventListener('click', async () => {
+    if (!selectionStart || !selectionEnd) { alert('Draw a selection rectangle on the image first!'); return; }
+    if (!sourceImageData) { alert('Upload a heightmap image first!'); return; }
+    const x = Math.min(selectionStart.x, selectionEnd.x);
+    const y = Math.min(selectionStart.y, selectionEnd.y);
+    const selW = Math.max(8, Math.abs(selectionEnd.x - selectionStart.x));
+    const selH = Math.max(8, Math.abs(selectionEnd.y - selectionStart.y));
+    const preset = document.getElementById('sel-preset').value;
+    const seed = parseInt(document.getElementById('gen-seed').value) || 42;
+    const btn = document.getElementById('preview-gen-btn');
+
+    btn.disabled = true; btn.textContent = 'GENERATING...';
+    document.getElementById('modal-status').textContent = 'Generating...';
+    showModal();
+    document.getElementById('step3-status').textContent = 'Preview pending...';
+
+    try {
+        await sendSelectionMask(x, y, selW, selH);
+        const resp = await fetch('http://localhost:8000/editor/preview_generate', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ terrain_type: preset, seed }),
+        });
+        if (!resp.ok) throw new Error(await resp.text());
+        const data = await resp.json();
+        stampState.previewActive = true;
+        stampState.previewB64 = data.preview_b64;
+        stampState.previewSeed = seed;
+
+        // Show cropped patch in modal canvas
+        showModalCanvas(data.preview_b64, x, y, selW, selH);
+        document.getElementById('modal-status').textContent =
+            `Seed ${seed} — ${selW}×${selH} — ${Math.round(data.generation_time_ms)}ms`;
+    } catch (err) {
+        console.error(err);
+        alert('Preview error: ' + err.message);
+        hideModal();
+        document.getElementById('step3-status').textContent = 'Error: ' + err.message.slice(0, 50);
+    } finally {
+        btn.disabled = false; btn.textContent = 'Generate Preview';
+    }
+});
+
+// ─── MODAL: REGEN ─────────────────────────────────────────────────────
+document.getElementById('modal-regen').addEventListener('click', async () => {
+    const seedInput = document.getElementById('gen-seed');
+    const newSeed = (parseInt(seedInput.value) || 42) + 1;
+    seedInput.value = newSeed;
+    document.getElementById('modal-status').textContent = 'Regenerating...';
+    const btn = document.getElementById('modal-regen');
+    btn.disabled = true;
+    try {
+        const preset = document.getElementById('sel-preset').value;
+        if (selectionStart && selectionEnd) {
+            const x = Math.min(selectionStart.x, selectionEnd.x);
+            const y = Math.min(selectionStart.y, selectionEnd.y);
+            const selW = Math.max(8, Math.abs(selectionEnd.x - selectionStart.x));
+            const selH = Math.max(8, Math.abs(selectionEnd.y - selectionStart.y));
+            await sendSelectionMask(x, y, selW, selH);
+        }
+        const resp = await fetch('http://localhost:8000/editor/preview_generate', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ terrain_type: preset, seed: newSeed }),
+        });
+        if (!resp.ok) throw new Error('Regen failed');
+        const data = await resp.json();
+        stampState.previewB64 = data.preview_b64;
+        stampState.previewSeed = newSeed;
+        const sx = Math.min(selectionStart.x, selectionEnd.x);
+        const sy = Math.min(selectionStart.y, selectionEnd.y);
+        const sw = Math.max(8, Math.abs(selectionEnd.x - selectionStart.x));
+        const sh = Math.max(8, Math.abs(selectionEnd.y - selectionStart.y));
+        showModalCanvas(data.preview_b64, sx, sy, sw, sh);
+        document.getElementById('modal-status').textContent =
+            `Seed ${newSeed} — ${Math.round(data.generation_time_ms)}ms`;
+    } catch (err) {
+        alert('Regen error: ' + err.message);
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// ─── MODAL: CONFIRM → CLOSE MODAL, ENABLE STEP 3 ─────────────────────
+document.getElementById('modal-confirm').addEventListener('click', () => {
+    hideModal();
+    document.getElementById('step3-status').textContent =
+        `Seed ${stampState.previewSeed} confirmed. Click Apply & Download to stamp.`;
+    document.getElementById('merge-dl-btn').disabled = false;
+});
+
+// ─── MODAL: CANCEL ────────────────────────────────────────────────────
+document.getElementById('modal-cancel').addEventListener('click', () => {
+    hideModal();
+    stampState.previewActive = false;
+    stampState.previewB64 = null;
+    document.getElementById('step3-status').textContent = 'Cancelled. Generate a new preview.';
+});
+
+// ─── STEP 3: APPLY & DOWNLOAD ─────────────────────────────────────────
+document.getElementById('merge-dl-btn').addEventListener('click', async () => {
+    const btn = document.getElementById('merge-dl-btn');
+    btn.disabled = true; btn.textContent = 'APPLYING...';
+    setProgress(20);
+    try {
+        const resp = await fetch('http://localhost:8000/editor/confirm_stamp', { method: 'POST' });
+        if (!resp.ok) throw new Error(await resp.text());
+        setProgress(60);
+        const data = await resp.json();
+
+        const rawB64 = data.heightmap_b64.includes(',') ? data.heightmap_b64.split(',')[1] : data.heightmap_b64;
+        const bin = atob(rawB64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], { type: 'image/png' });
+        const url = URL.createObjectURL(blob);
+        const img = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = url; });
+        if (!img) throw new Error('Failed to decode');
+        URL.revokeObjectURL(url);
+
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const pix = ctx.getImageData(0, 0, img.width, img.height).data;
+        for (let i = 0; i < sourceWidth * sourceHeight; i++) {
+            sourceImageData[i] = pix[i * 4] / 255.0;
+        }
+        update2DDisplay();
+        update3DTexture();
+        setProgress(100);
+
+        // RESET state
+        stampState.previewActive = false;
+        stampState.previewB64 = null;
+        document.getElementById('merge-dl-btn').disabled = true;
+        document.getElementById('step3-status').textContent = 'Applied! Downloading...';
+
+        // TRIGGER DOWNLOAD
+        const hmCanvas = document.getElementById('heightmap-canvas');
+        const a = document.createElement('a');
+        a.href = hmCanvas.toDataURL('image/png');
+        a.download = `terrain_stamped_${sourceWidth}x${sourceHeight}.png`;
+        a.click();
+
+        document.getElementById('step3-status').textContent = 'Downloaded!';
+    } catch (err) {
+        alert('Apply error: ' + err.message);
+        document.getElementById('step3-status').textContent = 'Error: ' + err.message.slice(0, 50);
+    } finally {
+        btn.disabled = false; btn.textContent = 'Apply & Download PNG';
+        setTimeout(() => { progressBar.style.display = 'none'; }, 2000);
+    }
+});
+
+// ─── UNDO / REDO ──────────────────────────────────────────────────────
+async function undoRedo(endpoint) {
+    try {
+        const resp = await fetch('http://localhost:8000/editor/' + endpoint, { method: 'POST' });
+        const data = await resp.json();
+        if (!data.heightmap_b64) return;
+        const rawB64 = data.heightmap_b64.includes(',') ? data.heightmap_b64.split(',')[1] : data.heightmap_b64;
+        const bin = atob(rawB64);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const blob = new Blob([bytes], { type: 'image/png' });
+        const url = URL.createObjectURL(blob);
+        const img = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = url; });
+        if (!img) return;
+        URL.revokeObjectURL(url);
+        const c = document.createElement('canvas');
+        c.width = img.width; c.height = img.height;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const pix = ctx.getImageData(0, 0, img.width, img.height).data;
+        for (let i = 0; i < sourceWidth * sourceHeight; i++) sourceImageData[i] = pix[i * 4] / 255.0;
+        update2DDisplay();
+        update3DTexture();
+        stampState.previewActive = false;
+        document.getElementById('merge-dl-btn').disabled = true;
+        document.getElementById('step3-status').textContent = endpoint === 'undo' ? 'Undone' : 'Redone';
+    } catch (err) { console.error(endpoint + ' failed:', err); }
+}
+document.getElementById('undo-btn').addEventListener('click', () => undoRedo('undo'));
+document.getElementById('redo-btn').addEventListener('click', () => undoRedo('redo'));
+
+function update2DDisplay() {
+    // Write float32 data directly to the display canvas — no PNG encoding,
+    // no data URL conversion, no quality loss.
+    const hmCanvas = document.getElementById('heightmap-canvas');
+    if (hmCanvas.width !== sourceWidth || hmCanvas.height !== sourceHeight) {
+        hmCanvas.width = sourceWidth;
+        hmCanvas.height = sourceHeight;
+    }
+    const hmCtx = hmCanvas.getContext('2d');
+    const imgData = hmCtx.createImageData(sourceWidth, sourceHeight);
+    for (let i = 0; i < sourceWidth * sourceHeight; i++) {
+        const v = Math.round(sourceImageData[i] * 255);
+        imgData.data[i * 4] = v;
+        imgData.data[i * 4 + 1] = v;
+        imgData.data[i * 4 + 2] = v;
+        imgData.data[i * 4 + 3] = 255;
+    }
+    hmCtx.putImageData(imgData, 0, 0);
+}
+
+function update3DTexture() {
+    if (!editorMesh) return;
+    // Build updated Float32Array for displacement
+    const floatData = new Float32Array(sourceWidth * sourceHeight);
+    for (let i = 0; i < sourceWidth * sourceHeight; i++) {
+        floatData[i] = sourceImageData[i];
+    }
+    // Dispose old displacement texture
+    if (editorMaterial.displacementMap) editorMaterial.displacementMap.dispose();
+    const tex = new THREE.DataTexture(floatData, sourceWidth, sourceHeight, THREE.RedFormat, THREE.FloatType);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+
+    editorMaterial.displacementMap = tex;
+    editorMaterial.needsUpdate = true;
+}
+
+// ─── MODE TOGGLE ──────────────────────────────────────────────────────
+const exploreBtn = document.getElementById('mode-explore');
+const editBtn = document.getElementById('mode-edit');
+const explorePanel = document.getElementById('explore-panel');
+// editPanel already declared above
+
+function updateLayout() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (mode === 'edit') {
+        document.getElementById('image-panel').style.display = 'flex';
+        canvas.style.width = '50%';
+        canvas.style.left = '50%';
+        renderer.setSize(Math.floor(w / 2), h);
+        camera.aspect = (w / 2) / h;
+    } else {
+        document.getElementById('image-panel').style.display = 'none';
+        canvas.style.width = '100%';
+        canvas.style.left = '0';
+        renderer.setSize(w, h);
+        camera.aspect = w / h;
+    }
+    camera.updateProjectionMatrix();
+}
+
+exploreBtn.addEventListener('click', () => {
+    mode = 'explore';
+    controls.enabled = false;
+    explorePanel.style.display = '';
+    editPanel.style.display = 'none';
+    exploreBtn.className = 'btn btn-active';
+    editBtn.className = 'btn';
+    grid.visible = false;
+    updateLayout();
+    camera.position.set(120, 100, 120);
+    controls.target.set(0, 0, 0);
+    if (!editorMesh && !defaultTerrain) {
+        defaultTerrain = makeDefaultTerrain();
+        scene.add(defaultTerrain);
+    }
+});
+
+editBtn.addEventListener('click', () => {
+    mode = 'edit';
+    controls.enabled = true;
+    explorePanel.style.display = 'none';
+    editPanel.style.display = '';
+    editBtn.className = 'btn btn-active';
+    exploreBtn.className = 'btn';
+    grid.visible = true;
+    updateLayout();
+    if (defaultTerrain) { scene.remove(defaultTerrain); defaultTerrain.geometry.dispose(); defaultTerrain.material.dispose(); defaultTerrain = null; }
+    if (!editorMesh) {
+        camera.position.set(120, 100, 120);
+        controls.target.set(0, 0, 0);
+    }
+});
+
+// ─── RESIZE ────────────────────────────────────────────────────────────
+window.addEventListener('resize', () => {
+    updateLayout();
+});
+
+// ─── EXPLORE MODE: generate chunks via backend ────────────────────────
+const API = 'http://localhost:8000';
+const chunkMeshes = new Map();
+
+document.getElementById('explore-gen').addEventListener('click', async () => {
+    const preset = document.getElementById('preset-select').value;
+    const seed = parseInt(document.getElementById('seed').value) || 42;
+
+    // Clear old chunks
+    for (const [k, mesh] of chunkMeshes) { scene.remove(mesh); mesh.geometry.dispose(); mesh.material?.dispose(); }
+    chunkMeshes.clear();
+
+    // Load a 3×3 grid of chunks
+    for (let cx = -1; cx <= 1; cx++) {
+        for (let cy = -1; cy <= 1; cy++) {
+            try {
+                const resp = await fetch(`${API}/generate_chunk`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chunk_x: cx, chunk_y: cy, chunk_size: 128, seed, terrain_type: preset, halo: 2, preview_shaded: false })
+                });
+                if (!resp.ok) continue;
+                const data = await resp.json();
+                const raw = data.heightmap_b64.split(',')[1];
+                const bin = atob(raw);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                const blob = new Blob([bytes], { type: 'image/png' });
+                const url = URL.createObjectURL(blob);
+                const img = await new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = url; });
+                if (!img) continue;
+                URL.revokeObjectURL(url);
+
+                const c = document.createElement('canvas');
+                c.width = img.width; c.height = img.height;
+                const ctx = c.getContext('2d');
+                ctx.drawImage(img, 0, 0);
+                const pix = ctx.getImageData(0, 0, img.width, img.height).data;
+
+                // Build geometry
+                const w = 128, h = 128, cs = 128; // chunkSize = 128
+                const geom = new THREE.PlaneGeometry(cs, cs, w - 1, h - 1);
+                geom.rotateX(-Math.PI / 2);
+                const pos = geom.attributes.position;
+                const verts = pos.array;
+                const colors = new Float32Array((w * h) * 3);
+                for (let row = 0; row < h; row++) {
+                    for (let col = 0; col < w; col++) {
+                        const srcIdx = (row * img.width + col) * 4;
+                        const hv = pix[srcIdx] / 255;
+                        const vi = (row * w + col) * 3;
+                        verts[vi + 1] = hv * 80; // height
+                        // color
+                        colors[vi] = 0.3 + hv * 0.5;
+                        colors[vi + 1] = 0.2 + hv * 0.3;
+                        colors[vi + 2] = 0.1 + hv * 0.2;
+                    }
+                }
+                pos.needsUpdate = true;
+                geom.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+                geom.computeVertexNormals();
+
+                const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.0 });
+                const mesh = new THREE.Mesh(geom, mat);
+                mesh.position.set(cx * cs, 0, cy * cs);
+                scene.add(mesh);
+
+                const key = `${cx},${cy}`;
+                chunkMeshes.set(key, mesh);
+            } catch(e) { console.warn('Chunk fail:', e); }
+        }
+    }
+
+    // Snap edges
+    for (const [k, mesh] of chunkMeshes) {
+        const [cx, cy] = k.split(',').map(Number);
+        const pos = mesh.geometry.attributes.position;
+        const verts = pos.array;
+        const vc = verts.length / 3;
+        for (const [dx, dy] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+            const nk = `${cx+dx},${cy+dy}`;
+            const neigh = chunkMeshes.get(nk);
+            if (!neigh) continue;
+            const nverts = neigh.geometry.attributes.position.array;
+            for (let v = 0; v < vc; v++) {
+                const x = verts[v*3], z = verts[v*3+2];
+                let border = false, nx = x, nz = z;
+                if (dx===-1 && Math.abs(x)<0.1) { border = true; nx = cs; }
+                else if (dx===1 && Math.abs(x-cs)<0.1) { border = true; nx = 0; }
+                else if (dy===-1 && Math.abs(z)<0.1) { border = true; nz = cs; }
+                else if (dy===1 && Math.abs(z-cs)<0.1) { border = true; nz = 0; }
+                if (!border) continue;
+                const ni = Math.round((nx/cs)*(w-1) + (nz/cs)*(h-1)*(verts.length/3/w));
+                if (ni >= 0 && ni < nverts.length/3) {
+                    const avg = (verts[v*3+1] + nverts[ni*3+1]) / 2;
+                    verts[v*3+1] = avg;
+                    nverts[ni*3+1] = avg;
+                }
+            }
+        }
+        pos.needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
+    }
+
+    camera.position.set(0, 100, 200);
+});
+
+// ─── ANIMATION LOOP ───────────────────────────────────────────────────
+function animate() {
+    requestAnimationFrame(animate);
+    if (mode === 'edit') controls.update();
+    renderer.render(scene, camera);
+}
+animate();
+
+// ─── KEYBOARD (for explore mode) ──────────────────────────────────────
+const keys = { forward: false, backward: false, left: false, right: false, up: false, down: false };
+document.addEventListener('keydown', (e) => {
+    if (mode !== 'explore') return;
+    switch (e.key.toUpperCase()) {
+        case 'W': keys.forward = true; break;
+        case 'S': keys.backward = true; break;
+        case 'A': keys.left = true; break;
+        case 'D': keys.right = true; break;
+        case ' ': keys.up = true; e.preventDefault(); break;
+        case 'SHIFT': keys.down = true; break;
+    }
+});
+document.addEventListener('keyup', (e) => {
+    switch (e.key.toUpperCase()) {
+        case 'W': keys.forward = false; break;
+        case 'S': keys.backward = false; break;
+        case 'A': keys.left = false; break;
+        case 'D': keys.right = false; break;
+        case ' ': keys.up = false; break;
+        case 'SHIFT': keys.down = false; break;
+    }
+});
+
+// Camera fly loop
+setInterval(() => {
+    if (mode !== 'explore') return;
+    const speed = 60 * 0.016;
+    const fwd = new THREE.Vector3(0,0,-1).applyQuaternion(camera.quaternion);
+    const rgt = new THREE.Vector3(1,0,0).applyQuaternion(camera.quaternion);
+    if (keys.forward) camera.position.add(fwd.clone().multiplyScalar(speed));
+    if (keys.backward) camera.position.add(fwd.clone().multiplyScalar(-speed));
+    if (keys.left) camera.position.add(rgt.clone().multiplyScalar(-speed));
+    if (keys.right) camera.position.add(rgt.clone().multiplyScalar(speed));
+    if (keys.up) camera.position.y += speed;
+    if (keys.down) camera.position.y -= speed;
+    camera.lookAt(camera.position.x + fwd.x*100, camera.position.y - 20, camera.position.z + fwd.z*100);
+}, 16);
+
+</script>
+</body>
+</html>
