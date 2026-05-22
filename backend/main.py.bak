@@ -1,0 +1,257 @@
+"""
+main.py — FastAPI backend for the Procedural Terrain Engine.
+
+Endpoints:
+  GET  /terrains          — list all 40 terrain types
+  POST /generate          — generate terrain from scratch
+  POST /edit              — apply terrain to masked region of existing heightmap
+  POST /preview           — return colourised hillshade preview
+  GET  /download/{token}  — download the last generated PNG
+"""
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+from typing import Optional
+import numpy as np
+import uuid
+import time
+
+from terrain_engine.pipelines import TERRAIN_REGISTRY, generate_terrain
+from blender import apply_region_edit, array_to_uint8
+from utils import (
+    decode_base64_image, encode_to_base64_png,
+    encode_to_png_bytes, generate_shaded_preview,
+)
+
+app = FastAPI(title="Procedural Terrain Engine", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# In-memory store for download tokens (maps token -> PNG bytes)
+_download_store: dict[str, bytes] = {}
+
+
+# ---------------------------------------------------------------------------
+# Schema Models
+# ---------------------------------------------------------------------------
+
+class GenerateRequest(BaseModel):
+    terrain_type: str = Field("mountains", description="One of the 40 terrain types")
+    width:  int   = Field(512,  ge=64, le=2048)
+    height: int   = Field(512,  ge=64, le=2048)
+    seed:   int   = Field(42,   ge=0)
+    strength: float = Field(1.0, ge=0.0, le=1.0)
+    scale:    float = Field(1.0, ge=0.1, le=5.0)
+    preview_shaded: bool = Field(True)
+
+
+class EditRequest(BaseModel):
+    original_image:   str   = Field(..., description="Base64 PNG of original heightmap")
+    mask_image:       str   = Field(..., description="Base64 PNG of painted mask (white=edit)")
+    terrain_type:     str   = Field("mountains")
+    seed:             int   = Field(42, ge=0)
+    strength:         float = Field(1.0, ge=0.0, le=1.0)
+    scale:            float = Field(1.0, ge=0.1, le=5.0)
+    feather_radius:   float = Field(25.0, ge=0.0, le=100.0)
+    height_match:     bool  = Field(True)
+    preview_shaded:   bool  = Field(True)
+
+
+class PreviewRequest(BaseModel):
+    heightmap_image: str = Field(..., description="Base64 PNG heightmap")
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+@app.get("/terrains")
+def list_terrains():
+    """Return all available terrain types with metadata."""
+    return {
+        "terrains": [
+            {"id": k, "label": k.replace("_", " ").title()}
+            for k in TERRAIN_REGISTRY.keys()
+        ],
+        "count": len(TERRAIN_REGISTRY),
+    }
+
+
+@app.post("/generate")
+def generate_endpoint(req: GenerateRequest):
+    """
+    Generate a brand-new terrain heightmap.
+    Returns:
+      - heightmap_b64: grayscale PNG (base64)
+      - preview_b64:   colourised shaded preview (base64), if requested
+      - download_token: UUID for /download endpoint
+    """
+    if req.terrain_type not in TERRAIN_REGISTRY:
+        raise HTTPException(status_code=400, detail=f"Unknown terrain type '{req.terrain_type}'")
+
+    try:
+        heightmap = generate_terrain(
+            terrain_type=req.terrain_type,
+            width=req.width,
+            height=req.height,
+            seed=req.seed,
+            strength=req.strength,
+            scale=req.scale,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
+
+    heightmap_u8 = array_to_uint8(heightmap)
+    heightmap_b64 = encode_to_base64_png(heightmap_u8)
+
+    preview_b64 = None
+    if req.preview_shaded:
+        try:
+            preview_b64 = generate_shaded_preview(heightmap_u8)
+        except Exception:
+            pass  # preview failure is non-fatal
+
+    # Store for download
+    token = str(uuid.uuid4())
+    _download_store[token] = encode_to_png_bytes(heightmap_u8)
+    _cleanup_old_tokens()
+
+    return {
+        "heightmap_b64": heightmap_b64,
+        "preview_b64": preview_b64,
+        "download_token": token,
+        "width": req.width,
+        "height": req.height,
+        "terrain_type": req.terrain_type,
+        "seed": req.seed,
+    }
+
+
+@app.post("/edit")
+def edit_endpoint(req: EditRequest):
+    """
+    Apply a terrain type to a masked region of an existing heightmap.
+    Returns blended result.
+    """
+    if req.terrain_type not in TERRAIN_REGISTRY:
+        raise HTTPException(status_code=400, detail=f"Unknown terrain type '{req.terrain_type}'")
+
+    # Decode inputs
+    try:
+        original_img = decode_base64_image(req.original_image)
+        mask_img     = decode_base64_image(req.mask_image)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Image decode error: {str(e)}")
+
+    H, W = original_img.shape[:2]
+
+    # Generate terrain at same size
+    try:
+        generated = generate_terrain(
+            terrain_type=req.terrain_type,
+            width=W,
+            height=H,
+            seed=req.seed,
+            strength=req.strength,
+            scale=req.scale,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
+
+    # Blend
+    try:
+        result = apply_region_edit(
+            original_img=original_img,
+            generated_raw=generated,
+            mask_raw=mask_img,
+            feather_radius=req.feather_radius,
+            strength=req.strength,
+            height_match=req.height_match,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Blend failed: {str(e)}")
+
+    result_u8 = array_to_uint8(result)
+    result_b64 = encode_to_base64_png(result_u8)
+
+    preview_b64 = None
+    if req.preview_shaded:
+        try:
+            preview_b64 = generate_shaded_preview(result_u8)
+        except Exception:
+            pass
+
+    token = str(uuid.uuid4())
+    _download_store[token] = encode_to_png_bytes(result_u8)
+    _cleanup_old_tokens()
+
+    return {
+        "result_b64": result_b64,
+        "preview_b64": preview_b64,
+        "download_token": token,
+        "width": W,
+        "height": H,
+    }
+
+
+@app.post("/preview")
+def preview_endpoint(req: PreviewRequest):
+    """Generate colourised hillshade preview of any heightmap."""
+    try:
+        img = decode_base64_image(req.heightmap_image)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    try:
+        preview = generate_shaded_preview(img)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    return {"preview_b64": preview}
+
+
+@app.get("/download/{token}")
+def download_endpoint(token: str):
+    """Download a previously generated heightmap PNG."""
+    png_bytes = _download_store.get(token)
+    if png_bytes is None:
+        raise HTTPException(status_code=404, detail="Token not found or expired.")
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={"Content-Disposition": "attachment; filename=heightmap.png"},
+    )
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "terrains": len(TERRAIN_REGISTRY)}
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+_token_timestamps: dict[str, float] = {}
+_MAX_TOKENS = 50
+_TOKEN_TTL  = 600  # 10 minutes
+
+
+def _cleanup_old_tokens():
+    now = time.time()
+    expired = [t for t, ts in _token_timestamps.items() if now - ts > _TOKEN_TTL]
+    for t in expired:
+        _download_store.pop(t, None)
+        _token_timestamps.pop(t, None)
+    if len(_download_store) > _MAX_TOKENS:
+        oldest = sorted(_token_timestamps, key=_token_timestamps.get)[:10]
+        for t in oldest:
+            _download_store.pop(t, None)
+            _token_timestamps.pop(t, None)
